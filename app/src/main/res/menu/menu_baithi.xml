@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/nav_home"
+        android:title="Trang chủ"
+        android:icon="@drawable/ic_home"/>
+
+    <item
+        android:id="@+id/nav_chart"
+        android:title="Biểu đồ"
+        android:icon="@android:drawable/ic_menu_sort_by_size"/>
+
+    <item
+        android:id="@+id/nav_add"
+        android:title="Thêm"
+        android:icon="@drawable/ic_add"/>
+
+    <item
+        android:id="@+id/nav_profile"
+        android:title="Tôi"
+        android:icon="@drawable/ic_person"/>
+
+</menu>

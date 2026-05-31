@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="bottom_selected">#A259FF</color>
+    <color name="bottom_unselected">#8A8A8A</color>
+    <color name="primary">#49ED</color>
+    <color name="primary_light">#EDE7FF</color>
+    <color name="text_dark">#333333</color>
+    <color name="hint_color">#888888</color>
+</resources>
