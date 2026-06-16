@@ -1,17 +1,15 @@
 package nhom9.quanlychitieu.zenmoney;
 
-import com.google.firebase.Timestamp;
+import java.util.Date;
 
 public class TransactionModel {
 
     private String id;
-
     private String amount;
     private String category;
     private String note;
     private String type;
-
-    private Timestamp time;
+    private Date time;
 
     public TransactionModel() {
     }
@@ -56,11 +54,11 @@ public class TransactionModel {
         this.type = type;
     }
 
-    public Timestamp getTime() {
+    public Date getTime() {
         return time;
     }
 
-    public void setTime(Timestamp time) {
+    public void setTime(Date time) {
         this.time = time;
     }
 }

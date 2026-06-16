@@ -74,11 +74,28 @@
                         android:buttonTint="#8B5A2B"/>
                 </RadioGroup>
 
-                <Spinner
-                    android:id="@+id/spCategory"
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="55dp"
-                    android:layout_marginTop="20dp"/>
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="20dp">
+
+                    <Spinner
+                        android:id="@+id/spCategory"
+                        android:layout_width="0dp"
+                        android:layout_height="55dp"
+                        android:layout_weight="1"/>
+
+                    <ImageView
+                        android:id="@+id/btnManageCategory"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_edit"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Quản lý danh mục" />
+                </LinearLayout>
 
                 <EditText
                     android:id="@+id/edtNewCategory"
@@ -111,6 +128,7 @@
                     android:layout_height="55dp"
                     android:layout_marginTop="16dp"
                     android:hint="Nhập số tiền"
+                    android:digits="0123456789."
                     android:inputType="number"
                     android:padding="14dp"
                     android:backgroundTint="#A0522D"

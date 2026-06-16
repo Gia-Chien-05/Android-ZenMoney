@@ -2,12 +2,18 @@ package nhom9.quanlychitieu.zenmoney;
 
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,23 +22,19 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.firebase.Timestamp;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.firestore.FirebaseFirestore;
-import com.google.firebase.firestore.QueryDocumentSnapshot;
-import android.text.TextWatcher;
-
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 
 public class AddFragment extends Fragment {
@@ -41,11 +43,12 @@ public class AddFragment extends Fragment {
     RadioGroup radioType;
     Spinner spCategory;
     Button btnSave, btnAddCategory;
+    ImageView btnManageCategory;
     TextView txtTime;
     ProgressBar progressBarScan;
-    FirebaseFirestore db;
-    FirebaseUser user;
-    String uid = "";
+
+    DatabaseHelper dbHelper;
+    int userId = -1;
 
     ArrayAdapter<String> adapter;
     Calendar selectedCalendar = Calendar.getInstance();
@@ -55,7 +58,9 @@ public class AddFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
+        dbHelper = new DatabaseHelper(requireContext());
+        SharedPreferences prefs = requireActivity().getSharedPreferences("ZenMoneyPrefs", Context.MODE_PRIVATE);
+        userId = prefs.getInt("userId", -1);
     }
 
     @Override
@@ -71,45 +76,61 @@ public class AddFragment extends Fragment {
         spCategory = viewAdd.findViewById(R.id.spCategory);
         btnSave = viewAdd.findViewById(R.id.btnSave);
         btnAddCategory = viewAdd.findViewById(R.id.btnAddCategory);
+        btnManageCategory = viewAdd.findViewById(R.id.btnManageCategory);
         txtTime = viewAdd.findViewById(R.id.txtDate);
         progressBarScan = viewAdd.findViewById(R.id.progressBarScan);
 
-        db = FirebaseFirestore.getInstance();
-        user = FirebaseAuth.getInstance().getCurrentUser();
-
-        uid = user.getUid();
         txtTime.setText(sdf.format(selectedCalendar.getTime()));
 
-
+        // BỘ LẮNG NGHE ĐÃ ĐƯỢC FIX LỖI NHẢY SỐ
         edtAmount.addTextChangedListener(new TextWatcher() {
-            private boolean isUpdating = false;
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
             @Override
             public void afterTextChanged(Editable s) {
-                if (isUpdating) return;
-                isUpdating = true;
+                // 1. GỠ BỘ LẮNG NGHE RA TRƯỚC để tránh lặp vô hạn và tránh xung đột bàn phím
+                edtAmount.removeTextChangedListener(this);
+
                 try {
-                    String clean = s.toString().replace(".", "").replace(",", "");
-                    if (clean.isEmpty()) {
+                    String input = s.toString();
+
+                    // Lọc bỏ mọi thứ không phải là số
+                    String cleanString = input.replaceAll("[^\\d]", "");
+
+                    if (cleanString.isEmpty()) {
                         edtAmount.setText("");
-                        isUpdating = false;
-                        return;
+                    } else {
+                        // Lưu lại vị trí con trỏ chuột từ cuối lên
+                        int selectionFromEnd = input.length() - edtAmount.getSelectionEnd();
+
+                        long parsed = Long.parseLong(cleanString);
+
+                        // Ép định dạng tiền tệ
+                        DecimalFormat formatter = new DecimalFormat("#,##0");
+                        String formatted = formatter.format(parsed).replace(",", ".");
+
+                        // Set lại text mới (Lúc này an toàn vì đã gỡ Listener)
+                        edtAmount.setText(formatted);
+
+                        // Đặt lại con trỏ chuột
+                        int newSelection = formatted.length() - selectionFromEnd;
+                        if (newSelection < 0) newSelection = 0;
+                        if (newSelection > formatted.length()) newSelection = formatted.length();
+
+                        edtAmount.setSelection(newSelection);
                     }
-                    long value = Long.parseLong(clean);
-                    java.text.DecimalFormat formatter = new java.text.DecimalFormat("#,###");
-                    String formatted = formatter.format(value).replace(",", ".");
-                    edtAmount.setText(formatted);
-                    edtAmount.setSelection(formatted.length());
-                } catch (Exception e) {
+                } catch (NumberFormatException e) {
                     e.printStackTrace();
                 }
-                isUpdating = false;
+
+                // 2. GẮN LẠI BỘ LẮNG NGHE
+                edtAmount.addTextChangedListener(this);
             }
         });
-
         txtTime.setOnClickListener(v -> {
             if (getContext() == null) return;
             DatePickerDialog datePicker = new DatePickerDialog(
@@ -139,7 +160,7 @@ public class AddFragment extends Fragment {
             datePicker.show();
         });
 
-        loadCategories(true);
+        loadCategories(radioType.getCheckedRadioButtonId() == R.id.rbIncome);
 
         radioType.setOnCheckedChangeListener((group, checkedId) -> {
             loadCategories(checkedId == R.id.rbIncome);
@@ -174,6 +195,10 @@ public class AddFragment extends Fragment {
             public void onNothingSelected(AdapterView<?> parent) {}
         });
 
+        btnManageCategory.setOnClickListener(v -> {
+            showManageCategoryDialog();
+        });
+
         btnAddCategory.setOnClickListener(v -> {
             String newCategory = edtNewCategory.getText().toString().trim();
             if (newCategory.isEmpty()) {
@@ -181,89 +206,125 @@ public class AddFragment extends Fragment {
                 return;
             }
 
-            String type = (radioType.getCheckedRadioButtonId() == R.id.rbIncome) ? "INCOME" : "EXPENSE";
-            HashMap<String, Object> data = new HashMap<>();
-            data.put("name", newCategory);
-            data.put("type", type);
+            int type = (radioType.getCheckedRadioButtonId() == R.id.rbIncome) ? 1 : 0;
 
-            if (!uid.isEmpty()) {
-                db.collection("users").document(uid).collection("categories").add(data)
-                        .addOnSuccessListener(r -> {
-                            Toast.makeText(getContext(), "Đã thêm danh mục", Toast.LENGTH_SHORT).show();
-                            edtNewCategory.setText("");
-                            loadCategories(type.equals("INCOME"));
-                        });
+            long result = dbHelper.addCategory(newCategory, type);
+            if (result != -1) {
+                Toast.makeText(getContext(), "Đã thêm danh mục", Toast.LENGTH_SHORT).show();
+                edtNewCategory.setText("");
+                loadCategories(type == 1);
+            } else {
+                if (dbHelper.isCategoryExists(newCategory, type)) {
+                    Toast.makeText(getContext(), "Danh mục '" + newCategory + "' đã tồn tại!", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(getContext(), "Thêm danh mục thất bại", Toast.LENGTH_SHORT).show();
+                }
             }
         });
 
         btnSave.setOnClickListener(v -> {
-            String amount = edtAmount.getText().toString().replace(".", "").trim();
+            // Nhớ gỡ dấu chấm ra trước khi lưu database nhé!
+            String amountStr = edtAmount.getText().toString().replace(".", "").trim();
             String note = edtNote.getText().toString().trim();
 
-            if (amount.isEmpty()) {
+            if (amountStr.isEmpty()) {
                 edtAmount.setError("Nhập số tiền");
                 return;
             }
 
-            String type = (radioType.getCheckedRadioButtonId() == R.id.rbIncome) ? "INCOME" : "EXPENSE";
-            String category = spCategory.getSelectedItem() != null ? spCategory.getSelectedItem().toString() : "";
+            double amount = Double.parseDouble(amountStr);
+            String categoryName = spCategory.getSelectedItem() != null ? spCategory.getSelectedItem().toString() : "";
+            int catId = dbHelper.getCategoryId(categoryName);
 
-            HashMap<String, Object> data = new HashMap<>();
-            data.put("amount", amount);
-            data.put("note", note);
-            data.put("type", type);
-            data.put("category", category);
-            data.put("uid", uid);
-            data.put("time", new Timestamp(selectedCalendar.getTime()));
-
-            db.collection("transactions").add(data)
-                    .addOnSuccessListener(r -> {
-                        Toast.makeText(getContext(), "Lưu thành công", Toast.LENGTH_SHORT).show();
-                        edtAmount.setText("");
-                        edtNote.setText("");
-                        selectedCalendar = Calendar.getInstance();
-                        txtTime.setText(sdf.format(selectedCalendar.getTime()));
-                    });
+            if (userId != -1 && catId != -1) {
+                long result = dbHelper.insertTransaction(userId, catId, amount, note, selectedCalendar.getTimeInMillis());
+                if (result != -1) {
+                    Toast.makeText(getContext(), "Lưu thành công", Toast.LENGTH_SHORT).show();
+                    edtAmount.setText("");
+                    edtNote.setText("");
+                    selectedCalendar = Calendar.getInstance();
+                    txtTime.setText(sdf.format(selectedCalendar.getTime()));
+                } else {
+                    Toast.makeText(getContext(), "Lưu thất bại", Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                Toast.makeText(getContext(), "Lỗi người dùng hoặc danh mục", Toast.LENGTH_SHORT).show();
+            }
         });
 
         return viewAdd;
     }
 
-    private void loadCategories(boolean isIncome) {
-        if (uid == null || uid.isEmpty()) return;
-        ArrayList<String> list = new ArrayList<>();
+    private void showManageCategoryDialog() {
+        int type = (radioType.getCheckedRadioButtonId() == R.id.rbIncome) ? 1 : 0;
+        List<CategoryModel> categories = dbHelper.getAllCategoryModels(type);
 
-        if (isIncome) {
-            list.add("Lương");
-            list.add("Thưởng");
-            list.add("Bán đồ");
-        } else {
-            list.add("Ăn uống");
-            list.add("Mua sắm");
-            list.add("Đi lại");
-        }
+        View dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_manage_category, null);
+        RecyclerView rvCategories = dialogView.findViewById(R.id.rvManageCategories);
+        rvCategories.setLayoutManager(new LinearLayoutManager(requireContext()));
 
-        db.collection("users")
-                .document(uid)
-                .collection("categories")
-                .whereEqualTo("type", isIncome ? "INCOME" : "EXPENSE")
-                .get()
-                .addOnSuccessListener(snap -> {
-                    if (snap != null) {
-                        for (QueryDocumentSnapshot doc : snap) {
-                            String name = doc.getString("name");
-                            if (name != null && !list.contains(name)) {
-                                list.add(name);
-                            }
-                        }
-                    }
-                    list.add("+ Thêm danh mục");
+        CategoryAdapter categoryAdapter = new CategoryAdapter(categories, new CategoryAdapter.CategoryActionListener() {
+            @Override
+            public void onEdit(CategoryModel category) {
+                showEditCategoryDialog(category);
+            }
 
-                    if (getContext() != null) {
-                        adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, list);
-                        spCategory.setAdapter(adapter);
-                    }
-                });
+            @Override
+            public void onDelete(CategoryModel category) {
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Xóa danh mục")
+                        .setMessage("Bạn có chắc muốn xóa '" + category.getName() + "'? Các giao dịch thuộc danh mục này sẽ bị ảnh hưởng.")
+                        .setPositiveButton("Xóa", (dialog, which) -> {
+                            dbHelper.deleteCategory(category.getId());
+                            loadCategories(type == 1);
+                            showManageCategoryDialog(); // Refresh dialog
+                        })
+                        .setNegativeButton("Hủy", null)
+                        .show();
+            }
+        });
+        rvCategories.setAdapter(categoryAdapter);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Quản lý danh mục")
+                .setView(dialogView)
+                .setPositiveButton("Đóng", null)
+                .show();
     }
 
+    private void showEditCategoryDialog(CategoryModel category) {
+        EditText edtName = new EditText(requireContext());
+        edtName.setText(category.getName());
+        edtName.setPadding(50, 20, 50, 20);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Sửa tên danh mục")
+                .setView(edtName)
+                .setPositiveButton("Lưu", (dialog, which) -> {
+                    String newName = edtName.getText().toString().trim();
+                    if (!newName.isEmpty()) {
+                        int result = dbHelper.updateCategory(category.getId(), newName);
+                        if (result > 0) {
+                            loadCategories(category.getType() == 1);
+                            showManageCategoryDialog(); // Refresh
+                        } else {
+                            Toast.makeText(getContext(), "Tên danh mục đã tồn tại!", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void loadCategories(boolean isIncome) {
+        int type = isIncome ? 1 : 0;
+        List<String> categories = dbHelper.getCategories(type);
+        ArrayList<String> list = new ArrayList<>(categories);
+        list.add("+ Thêm danh mục");
+
+        if (getContext() != null) {
+            adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, list);
+            spCategory.setAdapter(adapter);
+        }
+    }
 }

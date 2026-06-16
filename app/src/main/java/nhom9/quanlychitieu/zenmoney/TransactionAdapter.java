@@ -3,6 +3,7 @@ package nhom9.quanlychitieu.zenmoney;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -17,21 +18,18 @@ public class TransactionAdapter
         extends RecyclerView.Adapter<TransactionAdapter.ViewHolder> {
 
     List<TransactionModel> list;
+    TransactionActionListener listener;
 
-    OnTransactionLongClick listener;
-
-    public interface OnTransactionLongClick {
-
-        void onLongClick(TransactionModel transaction);
+    public interface TransactionActionListener {
+        void onEdit(TransactionModel transaction);
+        void onDelete(TransactionModel transaction);
     }
 
     public TransactionAdapter(
             List<TransactionModel> list,
-            OnTransactionLongClick listener
+            TransactionActionListener listener
     ) {
-
         this.list = list;
-
         this.listener = listener;
     }
 
@@ -41,15 +39,8 @@ public class TransactionAdapter
             @NonNull ViewGroup parent,
             int viewType
     ) {
-
-        View view =
-                LayoutInflater.from(parent.getContext())
-                        .inflate(
-                                R.layout.item_transaction,
-                                parent,
-                                false
-                        );
-
+        View view = LayoutInflater.from(parent.getContext())
+                        .inflate(R.layout.item_transaction, parent, false);
         return new ViewHolder(view);
     }
 
@@ -58,151 +49,66 @@ public class TransactionAdapter
             @NonNull ViewHolder holder,
             int position
     ) {
+        TransactionModel model = list.get(position);
 
-        TransactionModel model =
-                list.get(position);
-
-        holder.txtCategory.setText(
-                model.getCategory()
-        );
+        holder.txtCategory.setText(model.getCategory());
 
         try {
-
-            double amount =
-                    Double.parseDouble(
-                            model.getAmount()
-                    );
-
-            java.text.DecimalFormat format =
-                    new java.text.DecimalFormat("#,###");
-
-            String money =
-                    format.format(amount)
-                            .replace(",", ".");
+            double amount = Double.parseDouble(model.getAmount());
+            java.text.DecimalFormat format = new java.text.DecimalFormat("#,###");
+            String money = format.format(amount).replace(",", ".");
 
             if ("INCOME".equals(model.getType())) {
-
-                holder.txtAmount.setText(
-                        "+ " + money + "đ"
-                );
-
+                holder.txtAmount.setText("+ " + money + "đ");
+                holder.txtAmount.setTextColor(0xFF1E9E62);
             } else {
-
-                holder.txtAmount.setText(
-                        "- " + money + "đ"
-                );
+                holder.txtAmount.setText("- " + money + "đ");
+                holder.txtAmount.setTextColor(0xFFFF5D7A);
             }
-
         } catch (Exception e) {
-
-            if ("INCOME".equals(model.getType())) {
-
-                holder.txtAmount.setText(
-                        "+ " + model.getAmount() + "đ"
-                );
-
-            } else {
-
-                holder.txtAmount.setText(
-                        "- " + model.getAmount() + "đ"
-                );
-            }
+            holder.txtAmount.setText(model.getAmount() + "đ");
         }
 
-        holder.txtNote.setText(
-                model.getNote()
-        );
+        holder.txtNote.setText(model.getNote());
 
-        // hiển thị thời gian
         if (model.getTime() != null) {
-
-            SimpleDateFormat sdf =
-                    new SimpleDateFormat(
-                            "dd/MM/yyyy HH:mm",
-                            Locale.getDefault()
-                    );
-
-            holder.txtTime.setText(
-                    sdf.format(
-                            model.getTime().toDate()
-                    )
-            );
+            SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault());
+            holder.txtTime.setText(sdf.format(model.getTime()));
         }
 
-        // màu tiền
-        if ("INCOME".equals(model.getType())) {
+        holder.btnEdit.setOnClickListener(v -> {
+            if (listener != null) listener.onEdit(model);
+        });
 
-            holder.txtAmount.setTextColor(
-                    0xFF1E9E62
-            );
-
-        } else {
-
-            holder.txtAmount.setTextColor(
-                    0xFFFF5D7A
-            );
-        }
-
-        // long click
-        holder.cardTransaction
-                .setOnLongClickListener(v -> {
-
-                    listener.onLongClick(model);
-
-                    return true;
-                });
+        holder.btnDelete.setOnClickListener(v -> {
+            if (listener != null) listener.onDelete(model);
+        });
     }
 
     @Override
     public int getItemCount() {
-
         return list.size();
     }
 
     public void updateList(List<TransactionModel> newList) {
-
         list = newList;
-
         notifyDataSetChanged();
     }
 
-    public static class ViewHolder
-            extends RecyclerView.ViewHolder {
-
-        TextView txtCategory,
-                txtAmount,
-                txtNote,
-                txtTime;
-
+    public static class ViewHolder extends RecyclerView.ViewHolder {
+        TextView txtCategory, txtAmount, txtNote, txtTime;
+        ImageView btnEdit, btnDelete;
         CardView cardTransaction;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
-
-            txtCategory =
-                    itemView.findViewById(
-                            R.id.txtCategory
-                    );
-
-            txtAmount =
-                    itemView.findViewById(
-                            R.id.txtAmount
-                    );
-
-            txtNote =
-                    itemView.findViewById(
-                            R.id.txtNote
-                    );
-
-            txtTime =
-                    itemView.findViewById(
-                            R.id.txtTime
-                    );
-
-            cardTransaction =
-                    itemView.findViewById(
-                            R.id.cardTransaction
-                    );
+            txtCategory = itemView.findViewById(R.id.txtCategory);
+            txtAmount = itemView.findViewById(R.id.txtAmount);
+            txtNote = itemView.findViewById(R.id.txtNote);
+            txtTime = itemView.findViewById(R.id.txtTime);
+            btnEdit = itemView.findViewById(R.id.btnEdit);
+            btnDelete = itemView.findViewById(R.id.btnDelete);
+            cardTransaction = itemView.findViewById(R.id.cardTransaction);
         }
     }
 }

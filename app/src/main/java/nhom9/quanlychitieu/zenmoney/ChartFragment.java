@@ -1,5 +1,7 @@
 package nhom9.quanlychitieu.zenmoney;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -24,35 +26,29 @@ import com.github.mikephil.charting.data.PieDataSet;
 import com.github.mikephil.charting.data.PieEntry;
 import com.github.mikephil.charting.formatter.PercentFormatter;
 import com.github.mikephil.charting.utils.ColorTemplate;
-import com.google.firebase.Timestamp;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.firestore.DocumentSnapshot;
-import com.google.firebase.firestore.FirebaseFirestore;
 
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class ChartFragment extends Fragment {
 
     private RadioGroup radioGroupChart;
-    private RadioButton radInoutOverview, radExpenseDetail;
     private Spinner spinnerMonth, spinnerYear;
     private TextView txtChartTitle;
     private PieChart pieChart;
 
-    private FirebaseFirestore db;
-    private FirebaseAuth auth;
-    private String uid;
+    private DatabaseHelper dbHelper;
+    private int userId = -1;
 
     private double totalIncome = 0;
     private double totalExpense = 0;
     private final Map<String, Double> expenseByCategory = new HashMap<>();
-    private final ArrayList<DocumentSnapshot> allTransactions = new ArrayList<>();
+    private final List<TransactionModel> allTransactions = new ArrayList<>();
 
-    // Biến cờ hiệu ngăn sập ứng dụng khi Spinner khởi tạo
     private boolean isDataLoaded = false;
 
     public ChartFragment() {
@@ -64,27 +60,25 @@ public class ChartFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_chart, container, false);
 
-        // Ánh xạ
         radioGroupChart = view.findViewById(R.id.radioGroupChart);
-        radInoutOverview = view.findViewById(R.id.radInoutOverview);
-        radExpenseDetail = view.findViewById(R.id.radExpenseDetail);
         spinnerMonth = view.findViewById(R.id.spinnerMonth);
         spinnerYear = view.findViewById(R.id.spinnerYear);
         txtChartTitle = view.findViewById(R.id.txtChartTitle);
         pieChart = view.findViewById(R.id.pieChart);
 
-        auth = FirebaseAuth.getInstance();
-        db = FirebaseFirestore.getInstance();
+        dbHelper = new DatabaseHelper(requireContext());
+        SharedPreferences prefs = requireActivity().getSharedPreferences("ZenMoneyPrefs", Context.MODE_PRIVATE);
+        userId = prefs.getInt("userId", -1);
 
         setupSpinners();
         setupPieChartProperties();
 
-        if (auth.getCurrentUser() != null) {
-            uid = auth.getCurrentUser().getUid();
-            fetchDataFromFirestore();
+        if (userId != -1) {
+            fetchDataFromDatabase();
+        } else {
+            Toast.makeText(getContext(), "Chưa đăng nhập", Toast.LENGTH_SHORT).show();
         }
 
-        // Sự kiện đổi Tab biểu đồ
         radioGroupChart.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == R.id.radInoutOverview) {
                 txtChartTitle.setText("Biểu đồ tổng quan tình hình tài chính");
@@ -96,11 +90,9 @@ public class ChartFragment extends Fragment {
             }
         });
 
-        // Sự kiện khi bấm chọn Tháng/Năm trên Spinner
         AdapterView.OnItemSelectedListener filterListener = new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                // Chỉ tính toán khi dữ liệu từ Firebase đã sẵn sàng
                 if (isDataLoaded) {
                     filterAndCalculateData();
                 }
@@ -158,20 +150,11 @@ public class ChartFragment extends Fragment {
         l.setYEntrySpace(5f);
     }
 
-    private void fetchDataFromFirestore() {
-        db.collection("transactions")
-                .whereEqualTo("uid", uid)
-                .get()
-                .addOnSuccessListener(queryDocumentSnapshots -> {
-                    allTransactions.clear();
-                    allTransactions.addAll(queryDocumentSnapshots.getDocuments());
-
-                    // Bật cờ hiệu: Đã tải xong dữ liệu an toàn!
-                    isDataLoaded = true;
-
-                    filterAndCalculateData();
-                })
-                .addOnFailureListener(e -> Toast.makeText(getContext(), "Lỗi tải dữ liệu: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+    private void fetchDataFromDatabase() {
+        allTransactions.clear();
+        allTransactions.addAll(dbHelper.getAllTransactions(userId));
+        isDataLoaded = true;
+        filterAndCalculateData();
     }
 
     private void filterAndCalculateData() {
@@ -187,11 +170,10 @@ public class ChartFragment extends Fragment {
         String selectedYearStr = spinnerYear.getSelectedItem().toString();
         int targetYear = Integer.parseInt(selectedYearStr);
 
-        for (DocumentSnapshot doc : allTransactions) {
-            Timestamp timestamp = doc.getTimestamp("time");
-            if (timestamp == null) continue;
+        for (TransactionModel t : allTransactions) {
+            Date transactionDate = t.getTime();
+            if (transactionDate == null) continue;
 
-            Date transactionDate = timestamp.toDate();
             Calendar cal = Calendar.getInstance();
             cal.setTime(transactionDate);
 
@@ -205,22 +187,12 @@ public class ChartFragment extends Fragment {
                 if (transMonth != targetMonth) continue;
             }
 
-            String type = doc.getString("type");
-            String category = doc.getString("category");
-
+            String type = t.getType();
+            String category = t.getCategory();
             double amount = 0;
             try {
-                if (doc.contains("amount")) {
-                    if (doc.get("amount") instanceof Number) {
-                        amount = doc.getDouble("amount");
-                    } else {
-                        String amountStr = doc.getString("amount");
-                        if (amountStr != null) amount = Double.parseDouble(amountStr);
-                    }
-                }
-            } catch (Exception e) {
-                amount = 0;
-            }
+                amount = Double.parseDouble(t.getAmount());
+            } catch (Exception ignored) {}
 
             if ("INCOME".equalsIgnoreCase(type)) {
                 totalIncome += amount;

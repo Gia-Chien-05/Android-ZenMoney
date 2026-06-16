@@ -1,6 +1,8 @@
 package nhom9.quanlychitieu.zenmoney;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.widget.Button;
@@ -9,32 +11,28 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.google.android.material.textfield.TextInputEditText; // Import mới
-import com.google.firebase.auth.FirebaseAuth;
+import com.google.android.material.textfield.TextInputEditText;
 
 public class LoginActivity extends AppCompatActivity {
 
-    // Thay đổi kiểu dữ liệu từ EditText sang TextInputEditText
     TextInputEditText edtEmail, edtPassword;
     Button btnLogin;
     TextView txtRegister, txtForgotPassword;
-    FirebaseAuth mAuth;
+    DatabaseHelper dbHelper;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_login);
 
-        // Các ID này khớp với id trong file XML mới của bạn
         edtEmail = findViewById(R.id.edtEmail);
         edtPassword = findViewById(R.id.edtPassword);
         btnLogin = findViewById(R.id.btnLogin);
         txtRegister = findViewById(R.id.txtRegister);
         txtForgotPassword = findViewById(R.id.txtForgotPassword);
 
-        mAuth = FirebaseAuth.getInstance();
+        dbHelper = new DatabaseHelper(this);
 
-        // PHẦN LOGIN (Logic vẫn giữ nguyên)
         btnLogin.setOnClickListener(v -> {
             String email = edtEmail.getText().toString().trim();
             String password = edtPassword.getText().toString().trim();
@@ -49,43 +47,28 @@ public class LoginActivity extends AppCompatActivity {
                 return;
             }
 
-            mAuth.signInWithEmailAndPassword(email, password)
-                    .addOnCompleteListener(task -> {
-                        if(task.isSuccessful()){
-                            Toast.makeText(LoginActivity.this, "Chào mừng bạn đến với ZenMoney", Toast.LENGTH_SHORT).show();
-                            Intent intent = new Intent(LoginActivity.this, MainActivity.class);
-                            startActivity(intent);
-                            finish();
-                        } else {
-                            String error = task.getException() != null ? task.getException().getMessage() : "Lỗi đăng nhập";
-                            Toast.makeText(LoginActivity.this, error, Toast.LENGTH_LONG).show();
-                        }
-                    });
+            int userId = dbHelper.loginCheck(email, password);
+            if(userId != -1){
+                SharedPreferences prefs = getSharedPreferences("ZenMoneyPrefs", Context.MODE_PRIVATE);
+                prefs.edit().putInt("userId", userId).apply();
+                prefs.edit().putString("userEmail", email).apply();
+
+                Toast.makeText(LoginActivity.this, "Chào mừng bạn đến với ZenMoney", Toast.LENGTH_SHORT).show();
+                Intent intent = new Intent(LoginActivity.this, MainActivity.class);
+                startActivity(intent);
+                finish();
+            } else {
+                Toast.makeText(LoginActivity.this, "Email hoặc mật khẩu không đúng", Toast.LENGTH_LONG).show();
+            }
         });
 
-        // REGISTER
         txtRegister.setOnClickListener(v -> {
             Intent intent = new Intent(LoginActivity.this, RegisterActivity.class);
             startActivity(intent);
         });
 
-        // FORGOT PASSWORD
         txtForgotPassword.setOnClickListener(v -> {
-            String email = edtEmail.getText().toString().trim();
-            if(email.isEmpty()){
-                edtEmail.setError("Vui lòng nhập email để reset!");
-                return;
-            }
-
-            mAuth.sendPasswordResetEmail(email)
-                    .addOnCompleteListener(task -> {
-                        if(task.isSuccessful()){
-                            Toast.makeText(LoginActivity.this, "Email khôi phục đã được gửi!", Toast.LENGTH_SHORT).show();
-                        } else {
-                            String error = task.getException() != null ? task.getException().getMessage() : "Lỗi gửi email";
-                            Toast.makeText(LoginActivity.this, error, Toast.LENGTH_LONG).show();
-                        }
-                    });
+            Toast.makeText(this, "Tính năng reset mật khẩu hiện chưa hỗ trợ trong bản Offline", Toast.LENGTH_SHORT).show();
         });
     }
 }

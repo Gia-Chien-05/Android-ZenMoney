@@ -2,6 +2,8 @@ package nhom9.quanlychitieu.zenmoney;
 
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
@@ -14,12 +16,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
-
-import com.google.firebase.Timestamp;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.firestore.DocumentSnapshot;
-import com.google.firebase.firestore.FirebaseFirestore;
 
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -34,11 +30,11 @@ public class HomeFragment extends Fragment {
     RecyclerView rvTransaction;
 
     List<TransactionModel> list = new ArrayList<>();
+    List<TransactionModel> fullList = new ArrayList<>();
     TransactionAdapter adapter;
 
-    FirebaseFirestore db;
-    FirebaseUser user;
-    String uid;
+    DatabaseHelper dbHelper;
+    int userId = -1;
 
     Calendar selectedCalendar = Calendar.getInstance();
 
@@ -59,18 +55,34 @@ public class HomeFragment extends Fragment {
 
         rvTransaction.setLayoutManager(new LinearLayoutManager(getContext()));
 
-        adapter = new TransactionAdapter(list, this::showOptionDialog);
+        adapter = new TransactionAdapter(list, new TransactionAdapter.TransactionActionListener() {
+            @Override
+            public void onEdit(TransactionModel transaction) {
+                editTransaction(transaction);
+            }
+
+            @Override
+            public void onDelete(TransactionModel transaction) {
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Xác nhận xóa")
+                        .setMessage("Bạn có chắc chắn muốn xóa giao dịch này?")
+                        .setPositiveButton("Xóa", (dialog, which) -> {
+                            deleteTransaction(transaction);
+                        })
+                        .setNegativeButton("Hủy", null)
+                        .show();
+            }
+        });
         rvTransaction.setAdapter(adapter);
 
-        db = FirebaseFirestore.getInstance();
-        user = FirebaseAuth.getInstance().getCurrentUser();
+        dbHelper = new DatabaseHelper(requireContext());
+        SharedPreferences prefs = requireActivity().getSharedPreferences("ZenMoneyPrefs", Context.MODE_PRIVATE);
+        userId = prefs.getInt("userId", -1);
 
-        if (user == null) {
+        if (userId == -1) {
             txtBalance.setText("Chưa đăng nhập");
             return viewHome;
         }
-
-        uid = user.getUid();
 
         updateMonthText();
         loadTransactions();
@@ -103,6 +115,7 @@ public class HomeFragment extends Fragment {
 
     // ================= LOAD DATA =================
     private void loadTransactions() {
+        if (userId == -1) return;
 
         Calendar start = (Calendar) selectedCalendar.clone();
         start.set(Calendar.DAY_OF_MONTH, 1);
@@ -113,60 +126,38 @@ public class HomeFragment extends Fragment {
         Calendar end = (Calendar) start.clone();
         end.add(Calendar.MONTH, 1);
 
-        db.collection("transactions")
-                .whereEqualTo("uid", uid)
-                .get()
-                .addOnSuccessListener(query -> {
+        List<TransactionModel> allFromDb = dbHelper.getAllTransactions(userId);
+        fullList.clear();
+        list.clear();
 
-                    list.clear();
+        double income = 0;
+        double expense = 0;
 
-                    double income = 0;
-                    double expense = 0;
+        for (TransactionModel t : allFromDb) {
+            Date date = t.getTime();
+            if (date.after(start.getTime()) && date.before(end.getTime())) {
+                list.add(t);
+                fullList.add(t);
 
-                    for (DocumentSnapshot doc : query) {
+                try {
+                    double amount = Double.parseDouble(t.getAmount());
+                    if ("INCOME".equals(t.getType())) income += amount;
+                    else expense += amount;
+                } catch (Exception ignored) {}
+            }
+        }
 
-                        TransactionModel t = doc.toObject(TransactionModel.class);
-                        if (t == null || t.getTime() == null) continue;
+        DecimalFormat f = new DecimalFormat("#,###");
+        String incomeText = f.format(income).replace(",", ".");
+        String expenseText = f.format(expense).replace(",", ".");
+        String balanceText = f.format(income - expense).replace(",", ".");
 
-                        t.setId(doc.getId());
+        txtIncome.setText(incomeText + "đ");
+        txtExpense.setText(expenseText + "đ");
+        txtBalance.setText(balanceText + "đ");
 
-                        Date date = t.getTime().toDate();
-
-                        if (date.after(start.getTime()) && date.before(end.getTime())) {
-
-                            list.add(t);
-
-                            try {
-                                double amount = Double.parseDouble(t.getAmount());
-
-                                if ("INCOME".equals(t.getType())) income += amount;
-                                else expense += amount;
-
-                            } catch (Exception ignored) {}
-                        }
-                    }
-
-                    DecimalFormat f = new DecimalFormat("#,###");
-
-                    String incomeText =
-                            f.format(income).replace(",", ".");
-
-                    String expenseText =
-                            f.format(expense).replace(",", ".");
-
-                    String balanceText =
-                            f.format(income - expense).replace(",", ".");
-
-                    txtIncome.setText(incomeText + "đ");
-
-                    txtExpense.setText(expenseText + "đ");
-
-                    txtBalance.setText(balanceText + "đ");
-
-                    Collections.sort(list, (a, b) -> b.getTime().compareTo(a.getTime()));
-
-                    adapter.updateList(list);
-                });
+        Collections.sort(list, (a, b) -> b.getTime().compareTo(a.getTime()));
+        adapter.updateList(list);
     }
 
     // ================= MONTH =================
@@ -177,23 +168,14 @@ public class HomeFragment extends Fragment {
 
     // ================= SEARCH =================
     private void filterList(String text) {
-
         List<TransactionModel> filtered = new ArrayList<>();
-
-        // Định dạng ngày tháng để chuyển từ Date sang String khi so sánh
         SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault());
 
-        for (TransactionModel t : list) {
-
+        for (TransactionModel t : fullList) {
             String cat = t.getCategory() == null ? "" : t.getCategory();
             String type = t.getType() == null ? "" : t.getType();
             String note = t.getNote() == null ? "" : t.getNote();
-
-            // Chuyển đổi mốc thời gian của giao dịch sang chuỗi chữ viết
-            String timeStr = "";
-            if (t.getTime() != null) {
-                timeStr = sdf.format(t.getTime().toDate());
-            }
+            String timeStr = t.getTime() != null ? sdf.format(t.getTime()) : "";
 
             if (cat.toLowerCase().contains(text.toLowerCase())
                     || type.toLowerCase().contains(text.toLowerCase())
@@ -202,90 +184,50 @@ public class HomeFragment extends Fragment {
                 filtered.add(t);
             }
         }
-
-        adapter.updateList(filtered);
-    }
-    // ================= OPTION =================
-    private void showOptionDialog(TransactionModel t) {
-
-        String[] ops = {"Sửa", "Xóa"};
-
-        new AlertDialog.Builder(getContext())
-                .setTitle("Chọn thao tác")
-                .setItems(ops, (d, which) -> {
-                    if (which == 0) editTransaction(t);
-                    else deleteTransaction(t);
-                })
-                .show();
+        list.clear();
+        list.addAll(filtered);
+        adapter.updateList(list);
     }
 
     // ================= DELETE =================
     private void deleteTransaction(TransactionModel t) {
-
-        db.collection("transactions")
-                .document(t.getId())
-                .delete()
-                .addOnSuccessListener(u -> {
-                    list.remove(t);
-                    adapter.updateList(list);
-                    Toast.makeText(getContext(), "Đã xóa", Toast.LENGTH_SHORT).show();
-                    loadTransactions();
-                });
+        dbHelper.deleteTransaction(Integer.parseInt(t.getId()));
+        Toast.makeText(getContext(), "Đã xóa", Toast.LENGTH_SHORT).show();
+        loadTransactions();
     }
 
-
     private void editTransaction(TransactionModel transaction) {
-
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.fragment_edit, null);
 
         EditText edtAmount = view.findViewById(R.id.edtAmount);
         edtAmount.addTextChangedListener(new TextWatcher() {
-
             private String current = "";
-
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
                 if (!s.toString().equals(current)) {
-
                     edtAmount.removeTextChangedListener(this);
-
                     String clean = s.toString().replace(".", "");
-
                     if (clean.isEmpty()) {
                         current = "";
                         edtAmount.setText("");
                         edtAmount.addTextChangedListener(this);
                         return;
                     }
-
                     try {
                         long value = Long.parseLong(clean);
-
-                        java.text.DecimalFormat formatter =
-                                new java.text.DecimalFormat("#,###");
-
+                        java.text.DecimalFormat formatter = new java.text.DecimalFormat("#,###");
                         String formatted = formatter.format(value).replace(",", ".");
-
                         current = formatted;
                         edtAmount.setText(formatted);
                         edtAmount.setSelection(formatted.length());
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
-
+                    } catch (Exception e) { e.printStackTrace(); }
                     edtAmount.addTextChangedListener(this);
                 }
             }
         });
+
         EditText edtNote = view.findViewById(R.id.edtNote);
         TextView txtTime = view.findViewById(R.id.txtTime);
         Spinner spCategory = view.findViewById(R.id.spCategory);
@@ -294,7 +236,9 @@ public class HomeFragment extends Fragment {
         RadioButton rbExpense = view.findViewById(R.id.rbExpense);
 
         // DATA CŨ
-        edtAmount.setText(transaction.getAmount());
+        double amountVal = Double.parseDouble(transaction.getAmount());
+        java.text.DecimalFormat formatter = new java.text.DecimalFormat("#,###");
+        edtAmount.setText(formatter.format(amountVal).replace(",", "."));
         edtNote.setText(transaction.getNote());
 
         boolean isIncome = "INCOME".equals(transaction.getType());
@@ -303,88 +247,31 @@ public class HomeFragment extends Fragment {
 
         Calendar calendar = Calendar.getInstance();
         if (transaction.getTime() != null)
-            calendar.setTime(transaction.getTime().toDate());
+            calendar.setTime(transaction.getTime());
 
         SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault());
         txtTime.setText(sdf.format(calendar.getTime()));
 
         txtTime.setOnClickListener(v -> {
-
-            DatePickerDialog dp = new DatePickerDialog(requireContext(),
-                    (view1, y, m, d) -> {
-
-                        calendar.set(Calendar.YEAR, y);
-                        calendar.set(Calendar.MONTH, m);
-                        calendar.set(Calendar.DAY_OF_MONTH, d);
-
-                        TimePickerDialog tp = new TimePickerDialog(requireContext(),
-                                (v2, h, min) -> {
-
-                                    calendar.set(Calendar.HOUR_OF_DAY, h);
-                                    calendar.set(Calendar.MINUTE, min);
-
-                                    txtTime.setText(sdf.format(calendar.getTime()));
-
-                                }, calendar.get(Calendar.HOUR_OF_DAY),
-                                calendar.get(Calendar.MINUTE), true);
-
-                        tp.show();
-
-                    }, calendar.get(Calendar.YEAR),
-                    calendar.get(Calendar.MONTH),
-                    calendar.get(Calendar.DAY_OF_MONTH));
-
+            DatePickerDialog dp = new DatePickerDialog(requireContext(), (view1, y, m, d) -> {
+                calendar.set(Calendar.YEAR, y);
+                calendar.set(Calendar.MONTH, m);
+                calendar.set(Calendar.DAY_OF_MONTH, d);
+                TimePickerDialog tp = new TimePickerDialog(requireContext(), (v2, h, min) -> {
+                    calendar.set(Calendar.HOUR_OF_DAY, h);
+                    calendar.set(Calendar.MINUTE, min);
+                    txtTime.setText(sdf.format(calendar.getTime()));
+                }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), true);
+                tp.show();
+            }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH));
             dp.show();
         });
 
-        // CATEGORY FIX (CHỈ 1 SOURCE)
-        ArrayList<String> catList = new ArrayList<>();
+        radioType.setOnCheckedChangeListener((group, checkedId) -> {
+            loadCategoriesIntoSpinner(spCategory, checkedId == R.id.rbIncome, transaction.getCategory());
+        });
 
-        String type = isIncome ? "INCOME" : "EXPENSE";
-
-        db.collection("users")
-                .document(uid)
-                .collection("categories")
-                .whereEqualTo("type", type)
-                .get()
-                .addOnSuccessListener(snap -> {
-
-                    catList.clear();
-
-                    if (isIncome) {
-                        catList.add("Lương");
-                        catList.add("Thưởng");
-                        catList.add("Bán đồ");
-                    } else {
-                        catList.add("Ăn uống");
-                        catList.add("Mua sắm");
-                        catList.add("Đi lại");
-                    }
-
-                    for (DocumentSnapshot doc : snap) {
-                        String name = doc.getString("name");
-                        if (name != null && !catList.contains(name))
-                            catList.add(name);
-                    }
-
-                    ArrayAdapter<String> ad = new ArrayAdapter<>(
-                            requireContext(),
-                            android.R.layout.simple_spinner_dropdown_item,
-                            catList
-                    );
-
-                    spCategory.setAdapter(ad);
-
-                    int pos = 0;
-                    for (int i = 0; i < catList.size(); i++) {
-                        if (catList.get(i).equals(transaction.getCategory())) {
-                            pos = i;
-                            break;
-                        }
-                    }
-
-                    spCategory.setSelection(pos);
-                });
+        loadCategoriesIntoSpinner(spCategory, isIncome, transaction.getCategory());
 
         AlertDialog dialog = new AlertDialog.Builder(requireContext())
                 .setTitle("Sửa giao dịch")
@@ -396,31 +283,32 @@ public class HomeFragment extends Fragment {
         dialog.show();
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-
-            String amount = edtAmount.getText().toString().replace(".", "").trim();
-
-            if (amount.isEmpty()) {
+            String amountStr = edtAmount.getText().toString().replace(".", "").trim();
+            if (amountStr.isEmpty()) {
                 edtAmount.setError("Nhập số tiền");
                 return;
             }
 
-            String newType = rbIncome.isChecked() ? "INCOME" : "EXPENSE";
+            double newAmount = Double.parseDouble(amountStr);
+            String categoryName = spCategory.getSelectedItem().toString();
+            int catId = dbHelper.getCategoryId(categoryName);
 
-            Map<String, Object> update = new HashMap<>();
-            update.put("amount", amount);
-            update.put("note", edtNote.getText().toString());
-            update.put("type", newType);
-            update.put("category", spCategory.getSelectedItem().toString());
-            update.put("time", new Timestamp(calendar.getTime()));
-
-            db.collection("transactions")
-                    .document(transaction.getId())
-                    .update(update)
-                    .addOnSuccessListener(u -> {
-                        Toast.makeText(getContext(), "Cập nhật thành công", Toast.LENGTH_SHORT).show();
-                        loadTransactions();
-                        dialog.dismiss();
-                    });
+            if (catId != -1) {
+                dbHelper.updateTransaction(Integer.parseInt(transaction.getId()), newAmount, edtNote.getText().toString(), catId, calendar.getTimeInMillis());
+                Toast.makeText(getContext(), "Cập nhật thành công", Toast.LENGTH_SHORT).show();
+                loadTransactions();
+                dialog.dismiss();
+            }
         });
+    }
+
+    private void loadCategoriesIntoSpinner(Spinner spinner, boolean isIncome, String selectedCategory) {
+        int type = isIncome ? 1 : 0;
+        List<String> categories = dbHelper.getCategories(type);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item, categories);
+        spinner.setAdapter(ad);
+        
+        int pos = categories.indexOf(selectedCategory);
+        if (pos != -1) spinner.setSelection(pos);
     }
 }

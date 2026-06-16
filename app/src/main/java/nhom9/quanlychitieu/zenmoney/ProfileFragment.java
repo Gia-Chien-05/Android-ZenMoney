@@ -1,6 +1,11 @@
 package nhom9.quanlychitieu.zenmoney;
 
+import android.annotation.SuppressLint;
+import android.app.DatePickerDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Bundle;
@@ -17,193 +22,206 @@ import androidx.annotation.Nullable;
 import androidx.cardview.widget.CardView;
 import androidx.fragment.app.Fragment;
 
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.firestore.FirebaseFirestore;
-
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 
 public class ProfileFragment extends Fragment {
 
-    // Thành phần điều khiển ẩn hiện giao diện ConstraintLayout
     androidx.constraintlayout.widget.ConstraintLayout layoutViewProfile, layoutEditProfile;
 
-    // Thành phần Header
     TextView txtHeaderName, btnViewInfo;
     ImageView imgAvatar;
     CardView cardAvatarClick;
 
-    // Thành phần chế độ Xem thông tin
     TextView txtViewEmail, txtViewName, txtViewBirth;
     Button btnGoToEdit;
 
-    // Thành phần chế độ Sửa thông tin
-    EditText edtEmailProfile, edtFullName, txtBirthDate;
+    EditText edtEmailProfile, edtFullName;
+    EditText edtCurrentPassword, edtNewPassword, edtConfirmPassword;
+    TextView txtBirthDate;
     Button btnUpdateProfile, btnBackToView;
 
-    // Nút đăng xuất nằm ngay dưới Header
     Button btnLogout;
 
-    // Quản lý dữ liệu tài khoản
-    FirebaseAuth auth;
-    FirebaseFirestore db;
-    String uid;
-    String encodedImage = ""; // Chuỗi mã hóa Base64 của ảnh đại diện
+    DatabaseHelper dbHelper;
+    int userId = -1;
+    String encodedImage = "";
 
     String currentName = "Người dùng";
     String currentBirth = "Chưa cập nhật";
 
-    Calendar birthCalendar = Calendar.getInstance();
     SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
 
-    // Bộ lắng nghe kết quả chọn ảnh từ thư viện máy điện thoại
-    // Thay thế toàn bộ bộ chọn ảnh cũ bằng bộ chọn ảnh hiện đại này
     private final ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> pickImageLauncher =
             registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
                 if (uri != null) {
                     try {
                         InputStream inputStream = requireContext().getContentResolver().openInputStream(uri);
                         Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
-
                         imgAvatar.setImageTintList(null);
-
-                        // Hiển thị ảnh lên khung tròn
                         imgAvatar.setPadding(0, 0, 0, 0);
                         imgAvatar.setImageBitmap(bitmap);
-
-                        // Mã hóa ảnh sang chuỗi Base64 để lưu Firestore
                         encodedImage = encodeImageToBase64(bitmap);
-
                     } catch (Exception e) {
                         e.printStackTrace();
-                        Toast.makeText(getContext(), "Không thể tải ảnh này", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(requireContext(), "Không thể tải ảnh này", Toast.LENGTH_SHORT).show();
                     }
-                } else {
-                    Toast.makeText(getContext(), "Bạn chưa chọn ảnh nào", Toast.LENGTH_SHORT).show();
                 }
             });
 
+    @SuppressLint("ClickableViewAccessibility")
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_profile, container, false);
 
-        // 1. Ánh xạ các khung Layout
         layoutViewProfile = view.findViewById(R.id.layoutViewProfile);
         layoutEditProfile = view.findViewById(R.id.layoutEditProfile);
 
-        // 2. Ánh xạ thành phần Header
         txtHeaderName = view.findViewById(R.id.txtHeaderName);
         btnViewInfo = view.findViewById(R.id.btnViewInfo);
         imgAvatar = view.findViewById(R.id.imgAvatar);
         cardAvatarClick = view.findViewById(R.id.cardAvatarClick);
 
-        // 3. Ánh xạ thành phần giao diện Xem
         txtViewEmail = view.findViewById(R.id.txtViewEmail);
         txtViewName = view.findViewById(R.id.txtViewName);
         txtViewBirth = view.findViewById(R.id.txtViewBirth);
         btnGoToEdit = view.findViewById(R.id.btnGoToEdit);
 
-        // 4. Ánh xạ thành phần giao diện Sửa
         edtEmailProfile = view.findViewById(R.id.edtEmailProfile);
         edtFullName = view.findViewById(R.id.edtFullName);
         txtBirthDate = view.findViewById(R.id.txtBirthDate);
+
+        edtCurrentPassword = view.findViewById(R.id.edtCurrentPassword);
+        edtNewPassword = view.findViewById(R.id.edtNewPassword);
+        edtConfirmPassword = view.findViewById(R.id.edtConfirmPassword);
+
         btnUpdateProfile = view.findViewById(R.id.btnUpdateProfile);
         btnBackToView = view.findViewById(R.id.btnBackToView);
-
-        // 5. Ánh xạ nút Đăng xuất dưới Header
         btnLogout = view.findViewById(R.id.btnLogout);
 
-        // Khởi tạo Firebase
-        auth = FirebaseAuth.getInstance();
-        db = FirebaseFirestore.getInstance();
-        FirebaseUser user = auth.getCurrentUser();
+        dbHelper = new DatabaseHelper(requireContext());
+        SharedPreferences prefs = requireActivity().getSharedPreferences("ZenMoneyPrefs", Context.MODE_PRIVATE);
+        userId = prefs.getInt("userId", -1);
 
-        if (user != null) {
-            uid = user.getUid();
-            edtEmailProfile.setText(user.getEmail());
-            txtViewEmail.setText("Email: " + user.getEmail());
-            loadUserProfile(); // Tải dữ liệu từ Firestore lên app
+        if (userId != -1) {
+            loadUserProfile();
         }
 
-        // Bấm dòng chữ "Thông tin cá nhân >" trên Header để hiện màn hình Xem
         btnViewInfo.setOnClickListener(v -> {
             layoutViewProfile.setVisibility(View.VISIBLE);
             layoutEditProfile.setVisibility(View.GONE);
-            cardAvatarClick.setClickable(false); // Khóa tính năng đổi ảnh khi đang xem
+            cardAvatarClick.setClickable(false);
         });
 
-        // Bấm nút "Chỉnh sửa thông tin" -> Hiện form sửa và GIỮ NGUYÊN DỮ LIỆU CŨ
         btnGoToEdit.setOnClickListener(v -> {
             edtFullName.setText(currentName.equals("Người dùng") ? "" : currentName);
-            txtBirthDate.setText(currentBirth.equals("Chưa cập nhật") ? "Chọn ngày sinh" : currentBirth);
+            txtBirthDate.setText(currentBirth.equals("Chưa cập nhật") ? "" : currentBirth);
+
+            edtCurrentPassword.setText("");
+            edtNewPassword.setText("");
+            edtConfirmPassword.setText("");
 
             layoutViewProfile.setVisibility(View.GONE);
             layoutEditProfile.setVisibility(View.VISIBLE);
-            cardAvatarClick.setClickable(true); // Mở khóa cho phép bấm đổi ảnh đại diện
+            cardAvatarClick.setClickable(true);
         });
 
-        // Bấm vào hình đại diện để mở thư viện ảnh theo cách mới
         cardAvatarClick.setOnClickListener(v -> {
             pickImageLauncher.launch(new androidx.activity.result.PickVisualMediaRequest.Builder()
                     .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
                     .build());
         });
-        // Bấm nút "Quay lại" từ form sửa -> Quay về form xem và hủy thay đổi (nạp lại data cũ)
+
+        txtBirthDate.setOnClickListener(v -> showDatePickerDialog());
+
         btnBackToView.setOnClickListener(v -> {
             layoutViewProfile.setVisibility(View.VISIBLE);
             layoutEditProfile.setVisibility(View.GONE);
             cardAvatarClick.setClickable(false);
-            imgAvatar.setImageTintList(null);
             loadUserProfile();
         });
 
-        // Bấm nút "Lưu thay đổi" -> Đẩy dữ liệu lên Firestore và làm mới chế độ Xem thông tin
         btnUpdateProfile.setOnClickListener(v -> {
+            if (userId == -1) {
+                Toast.makeText(requireContext(), "Lỗi: Không tìm thấy người dùng", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
             String fullName = edtFullName.getText().toString().trim();
             String birthDate = txtBirthDate.getText().toString().trim();
+            String currentPwd = edtCurrentPassword.getText().toString();
+            String newPwd = edtNewPassword.getText().toString();
+            String confirmPwd = edtConfirmPassword.getText().toString();
 
             if (fullName.isEmpty()) {
                 edtFullName.setError("Vui lòng nhập họ và tên");
                 return;
             }
 
-            Map<String, Object> userProfile = new HashMap<>();
-            userProfile.put("fullName", fullName);
-            userProfile.put("birthDate", birthDate);
-            userProfile.put("avatar", encodedImage); // Đẩy chuỗi ảnh Base64 lên database
+            boolean isAttemptingPasswordChange = !currentPwd.isEmpty() || !newPwd.isEmpty() || !confirmPwd.isEmpty();
+            boolean passwordUpdateSuccess = true;
 
-            db.collection("users").document(uid)
-                    .set(userProfile, com.google.firebase.firestore.SetOptions.merge())
-                    .addOnSuccessListener(aVoid -> {
-                        Toast.makeText(getContext(), "Cập nhật thành công!", Toast.LENGTH_SHORT).show();
+            if (isAttemptingPasswordChange) {
+                if (currentPwd.isEmpty()) {
+                    edtCurrentPassword.setError("Vui lòng nhập mật khẩu hiện tại");
+                    edtCurrentPassword.requestFocus();
+                    return;
+                }
 
-                        // Cập nhật biến dữ liệu hiện tại
-                        currentName = fullName;
-                        currentBirth = birthDate;
+                if (!dbHelper.checkCurrentPassword(userId, currentPwd)) {
+                    edtCurrentPassword.setError("Mật khẩu hiện tại không đúng");
+                    Toast.makeText(requireContext(), "Mật khẩu hiện tại không chính xác!", Toast.LENGTH_LONG).show();
+                    return;
+                }
 
-                        // Cập nhật text hiển thị trực tiếp ra màn hình
-                        txtHeaderName.setText(fullName);
-                        txtViewName.setText("Họ và tên: " + fullName);
-                        txtViewBirth.setText("Ngày sinh: " + birthDate);
+                if (newPwd.isEmpty()) {
+                    edtNewPassword.setError("Vui lòng nhập mật khẩu mới");
+                    return;
+                }
 
-                        // Đưa người dùng quay lại giao diện xem thông tin cá nhân
-                        layoutViewProfile.setVisibility(View.VISIBLE);
-                        layoutEditProfile.setVisibility(View.GONE);
-                        cardAvatarClick.setClickable(false);
-                    })
-                    .addOnFailureListener(e -> Toast.makeText(getContext(), "Lỗi: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                if (newPwd.length() < 6) {
+                    edtNewPassword.setError("Mật khẩu mới phải từ 6 ký tự");
+                    return;
+                }
+
+                if (!newPwd.equals(confirmPwd)) {
+                    edtConfirmPassword.setError("Mật khẩu xác nhận không khớp");
+                    return;
+                }
+
+                if (dbHelper.updatePassword(userId, newPwd) <= 0) {
+                    passwordUpdateSuccess = false;
+                }
+            }
+
+            if (!passwordUpdateSuccess) {
+                Toast.makeText(requireContext(), "Lỗi khi cập nhật mật khẩu!", Toast.LENGTH_LONG).show();
+                return;
+            }
+
+            int profileResult = dbHelper.updateUserProfile(userId, fullName, birthDate, encodedImage);
+
+            if (profileResult > 0) {
+                Toast.makeText(requireContext(), "Cập nhật thành công!", Toast.LENGTH_SHORT).show();
+                loadUserProfile();
+                layoutViewProfile.setVisibility(View.VISIBLE);
+                layoutEditProfile.setVisibility(View.GONE);
+                cardAvatarClick.setClickable(false);
+
+                edtCurrentPassword.setText("");
+                edtNewPassword.setText("");
+                edtConfirmPassword.setText("");
+            } else {
+                Toast.makeText(requireContext(), "Lỗi khi cập nhật thông tin hồ sơ!", Toast.LENGTH_LONG).show();
+            }
         });
 
-        // Bấm nút Đăng xuất (Nằm ngay sát dưới Header)
         btnLogout.setOnClickListener(v -> {
-            auth.signOut();
+            prefs.edit().clear().apply();
             Intent intent = new Intent(requireActivity(), LoginActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(intent);
@@ -213,44 +231,85 @@ public class ProfileFragment extends Fragment {
         return view;
     }
 
-    // Hàm lấy dữ liệu từ Firestore đổ về giao diện khi mở màn hình hồ sơ
-    private void loadUserProfile() {
-        db.collection("users").document(uid).get()
-                .addOnSuccessListener(documentSnapshot -> {
-                    if (documentSnapshot.exists()) {
-                        String name = documentSnapshot.getString("fullName");
-                        String birth = documentSnapshot.getString("birthDate");
-                        String avatarStr = documentSnapshot.getString("avatar");
+    private void showDatePickerDialog() {
+        final Calendar c = Calendar.getInstance();
+        int year = c.get(Calendar.YEAR);
+        int month = c.get(Calendar.MONTH);
+        int day = c.get(Calendar.DAY_OF_MONTH);
 
-                        if (name != null && !name.isEmpty()) {
-                            currentName = name;
-                            txtHeaderName.setText(name);
-                            txtViewName.setText("Họ và tên: " + name);
-                        }
-                        if (birth != null && !birth.isEmpty()) {
-                            currentBirth = birth;
-                            txtViewBirth.setText("Ngày sinh: " + birth);
-                            try {
-                                birthCalendar.setTime(sdf.parse(birth));
-                            } catch (Exception ignored) {}
-                        }
-                        // Nếu tài khoản có ảnh cũ trên Firestore -> Giải mã chuỗi Base64 thành ảnh để hiển thị
-                        if (avatarStr != null && !avatarStr.isEmpty()) {
-                            encodedImage = avatarStr;
-                            byte[] decodedBytes = Base64.decode(avatarStr, Base64.DEFAULT);
-                            Bitmap bitmap = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.length);
-                            imgAvatar.setImageTintList(null);
-                            imgAvatar.setPadding(0, 0, 0, 0); // Xóa khoảng trống icon mặc định
-                            imgAvatar.setImageBitmap(bitmap);
-                        }
-                    }
-                });
+        String currentText = txtBirthDate.getText().toString();
+        if (!currentText.isEmpty() && !currentText.equals("Chưa cập nhật")) {
+            try {
+                java.util.Date date = sdf.parse(currentText);
+                if (date != null) {
+                    c.setTime(date);
+                    year = c.get(Calendar.YEAR);
+                    month = c.get(Calendar.MONTH);
+                    day = c.get(Calendar.DAY_OF_MONTH);
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+
+        DatePickerDialog datePickerDialog = new DatePickerDialog(requireContext(),
+                (view, year1, monthOfYear, dayOfMonth) -> {
+                    Calendar selectedDate = Calendar.getInstance();
+                    selectedDate.set(year1, monthOfYear, dayOfMonth);
+                    txtBirthDate.setText(sdf.format(selectedDate.getTime()));
+                }, year, month, day);
+        datePickerDialog.show();
     }
 
-    // Hàm chuyển đổi ảnh Bitmap thành chuỗi văn bản Base64 để lưu vào Firestore gọn nhẹ
+    private void loadUserProfile() {
+        Cursor cursor = dbHelper.getUserProfile(userId);
+        if (cursor != null) {
+            try {
+                if (cursor.moveToFirst()) {
+                    String email = cursor.getString(cursor.getColumnIndexOrThrow(DatabaseHelper.COLUMN_USER_EMAIL));
+                    String name = cursor.getString(cursor.getColumnIndexOrThrow(DatabaseHelper.COLUMN_USER_FULLNAME));
+                    String birth = cursor.getString(cursor.getColumnIndexOrThrow(DatabaseHelper.COLUMN_USER_BIRTHDATE));
+                    String avatarStr = cursor.getString(cursor.getColumnIndexOrThrow(DatabaseHelper.COLUMN_USER_AVATAR));
+
+                    txtViewEmail.setText("Email: " + email);
+                    edtEmailProfile.setText(email);
+
+                    if (name != null && !name.isEmpty()) {
+                        currentName = name;
+                        txtHeaderName.setText(name);
+                        txtViewName.setText("Họ và tên: " + name);
+                    } else {
+                        currentName = "Người dùng";
+                        txtHeaderName.setText(currentName);
+                        txtViewName.setText("Họ và tên: " + currentName);
+                    }
+
+                    if (birth != null && !birth.isEmpty()) {
+                        currentBirth = birth;
+                        txtViewBirth.setText("Ngày sinh: " + birth);
+                    } else {
+                        currentBirth = "Chưa cập nhật";
+                        txtViewBirth.setText("Ngày sinh: " + currentBirth);
+                    }
+
+                    if (avatarStr != null && !avatarStr.isEmpty()) {
+                        encodedImage = avatarStr;
+                        byte[] decodedBytes = Base64.decode(avatarStr, Base64.DEFAULT);
+                        Bitmap bitmap = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.length);
+                        imgAvatar.setImageTintList(null);
+                        imgAvatar.setPadding(0, 0, 0, 0);
+                        imgAvatar.setImageBitmap(bitmap);
+                    }
+                }
+            } finally {
+                cursor.close(); // Đảm bảo Cursor luôn được đóng để tránh rò rỉ bộ nhớ
+            }
+        }
+    }
+
     private String encodeImageToBase64(Bitmap bitmap) {
         ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 50, byteArrayOutputStream); // Nén 50% tránh quá tải dung lượng dòng lệnh
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 50, byteArrayOutputStream);
         byte[] byteArray = byteArrayOutputStream.toByteArray();
         return Base64.encodeToString(byteArray, Base64.DEFAULT);
     }
